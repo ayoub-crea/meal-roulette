@@ -1,0 +1,190 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Meal Roulette"><title>Meal Roulette</title>
+<style>
+:root{--bg:#faf6ef;--cd:#fff;--tx:#2a2420;--mu:#7a6f66;--ac:#e8590c;--ln:#eadfd2;--ok:#2f9e44;--bd:#c92a2a;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1b1815;--cd:#26221e;--tx:#f2ebe3;--mu:#a89c90;--ln:#3a342e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#1b1815;--cd:#26221e;--tx:#f2ebe3;--mu:#a89c90;--ln:#3a342e;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,-apple-system,sans-serif;max-width:560px;margin:auto;padding:12px 12px 80px}
+h1{font-size:22px;margin:4px 0 8px}h2{font-size:16px;margin:16px 0 6px}
+.card{background:var(--cd);border:1px solid var(--ln);border-radius:16px;margin:10px 0;overflow:hidden}.pad{padding:12px}
+.hero{height:110px;display:flex;align-items:center;justify-content:center;font-size:64px}
+.b{background:linear-gradient(135deg,#ffe8b0,#ffc078)}.l{background:linear-gradient(135deg,#ffd6d6,#ff9f9f)}.d{background:linear-gradient(135deg,#d0ebff,#a5d8ff)}
+.tag{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mu)}
+.chip{display:inline-block;background:var(--bg);border:1px solid var(--ln);border-radius:99px;padding:2px 9px;font-size:12px;margin:2px 3px 2px 0}
+button{font:inherit;border:1px solid var(--ln);background:var(--cd);color:var(--tx);border-radius:12px;padding:9px 12px;cursor:pointer}
+button.p{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}button.ok{background:var(--ok);border-color:var(--ok);color:#fff;font-weight:600}
+.row{display:flex;gap:8px}.row>*{flex:1}.sp{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.bar{height:8px;background:var(--ln);border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ac)}
+.tabs{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--cd);border-top:1px solid var(--ln);padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));max-width:560px;margin:auto}
+.tabs button{flex:1;border:0;background:none;font-size:11px;padding:6px 2px}.tabs button.on{color:var(--ac);font-weight:700}
+input,select,textarea{font:inherit;border:1px solid var(--ln);background:var(--bg);color:var(--tx);border-radius:10px;padding:8px;width:100%}
+li{margin:2px 0}ul{padding-left:18px;margin:6px 0}.lo{color:var(--bd);font-weight:600}.mu{color:var(--mu);font-size:13px}
+table{width:100%;border-collapse:collapse}td{padding:5px 2px;border-bottom:1px solid var(--ln)}td input{width:90px;text-align:right}
+a.btn{display:flex;align-items:center;justify-content:center;border:1px solid var(--ln);background:var(--cd);color:var(--tx);border-radius:12px;padding:9px 12px;text-decoration:none}.sm{padding:5px 10px;border-radius:9px}summary{cursor:pointer;color:var(--ac)}
+</style></head><body>
+<h1>Meal Roulette 🎲</h1><div id="app"></div>
+<nav class="tabs" id="tabs"></nav>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+const expand=ing=>{const o={};for(const k in ing){if(k==='k'){o.turkey=ing.k*.6;o.beef=ing.k*.4}else o[k]=ing[k]}return o};
+const byId=id=>ML().find(m=>m[0]===id);
+const fmt=(it,v)=>Math.round(v*10)/10+(it.u?(it.u==='g'?'g':' '+it.u):'');
+const ppu=it=>(it.p||0)/(it.u==='g'?100:1);
+const cost=m=>{const i=expand(m[4]);let c=0;for(const k in i)if(S.items[k])c+=i[k]*ppu(S.items[k]);return Math.round(c)};
+function avail(m){const ing=expand(m[4]);for(const k in ing){if(k==='left'){const lim=Date.now()-2*864e5;if(!S.hist.some(h=>h.slot==='l'&&h.t>lim))return false}else{const it=S.items[k];if(!it||it.q<ing[k])return false}}return true}
+function draw(slot){
+ const cur=S.cur[slot],recent=S.hist.filter(h=>Date.now()-h.t<2*864e5).map(h=>h.id);
+ let pool=ML().filter(m=>m[1].includes(slot)&&avail(m)&&m[0]!==cur);
+ const fresh=pool.filter(m=>!recent.includes(m[0]));if(fresh.length)pool=fresh;
+ if(!pool.length){S.cur[slot]=null;return false}
+ let r=Math.random()*pool.reduce((a,m)=>a+(m[8]||1),0);
+ for(const m of pool){r-=m[8]||1;if(r<=0){S.cur[slot]=m[0];return true}}S.cur[slot]=pool[0][0];return true}
+
+const tot=(d,w)=>S.hist.filter(h=>h.date===d).reduce((a,h)=>a+(h[w]||0),0);
+const spent=()=>S.spend.filter(s=>s.date>=S.cycle).reduce((a,s)=>a+s.cost,0);
+const dayN=()=>Math.max(1,Math.floor((Date.now()-new Date(S.cycle+'T00:00'))/864e5)+1);
+function head(){const el=$('hd');if(el)el.innerHTML='☁️ Live · '+esc(email)+' <button class="sm" id="lo">Log out</button>'}
+const fld=(id,l,v,t='text')=>`<label class="mu">${l}<input id="${id}" type="${t}" ${t==='number'?'inputmode="decimal" step="any"':''} value="${esc(v)}"></label>`;
+function bar(l,v,g){return `<div class="sp mu"><span>${l}</span><span>${Math.round(v)} / ${g} g</span></div><div class="bar"><i style="width:${Math.min(100,v/g*100)}%"></i></div>`}
+function mealCard(slot,lab){
+ const m=byId(S.cur[slot]);
+ if(!m)return `<div class="card pad"><div class="tag">${lab}</div><button class="p" data-draw="${slot}" style="width:100%;margin-top:6px">🎲 Draw ${lab.toLowerCase()}</button></div>`;
+ const ing=expand(m[4]);
+ const li=Object.keys(m[4]).map(k=>{if(k==='k'){return `<li>Kefta: ${m[4].k}g <span class="mu">(turkey ${fmt(S.items.turkey||{u:'g'},S.items.turkey?S.items.turkey.q:0)}, beef ${fmt(S.items.beef||{u:'g'},S.items.beef?S.items.beef.q:0)})</span></li>`}const it=S.items[k];return k==='left'?'<li>Leftovers</li>':`<li>${esc(it.n)}: ${fmt(it,m[4][k])} <span class="mu">(have ${fmt(it,it.q)})</span></li>`}).join('');
+ return `<div class="card"><div class="hero ${slot==='bd'?'b':slot}">${m[2]}</div><div class="pad"><div class="tag">${lab}</div><b style="font-size:17px">${esc(m[3])}</b>
+ <div><span class="chip">🧔 ${m[5]} g protein</span><span class="chip">👩 ${m[6]} g protein</span><span class="chip">≈ ${cost(m)} MAD</span><span class="chip">for 2</span></div><ul>${li}</ul>
+ <details><summary>Recipe</summary><p>${esc(m[7])}</p><p class="mu">Protein and cost are estimates.</p></details>
+ <div class="row" style="margin-top:10px"><button data-draw="${slot}">🎲 Reroll</button><button class="ok" data-conf="${slot}">✅ Confirm</button></div></div></div>`}
+function viewPlay(){const d=today(),c=S.hist.filter(h=>h.date===d).reduce((a,h)=>a+(h.cost||0),0);
+ return `${msg?`<p class="lo">${esc(msg)}</p>`:''}<button class="p" id="all" style="width:100%;padding:13px">🎲 Draw the day</button>
+ ${mealCard('b','Breakfast')}${mealCard('l','Lunch')}${mealCard('d','Dinner')}
+ <div class="card pad"><b>Today</b>${bar('🧔 Me',tot(d,'p1'),S.cfg.pme)}${bar('👩 Wife',tot(d,'p2'),S.cfg.pwife)}<p class="mu">Wife target 85–95 g. Meals eaten today cost about ${c} MAD (daily budget ${Math.round(BUDGET/DAYS)} MAD).</p></div>`}
+function viewMeals(){let f='';
+ if(fm){const m=fm==='new'?['','l','🍽️','',{},0,0,'']:byId(fm);const lines=Object.keys(m[4]).map(k=>(k==='k'?'Kefta':k==='left'?'Leftovers':(S.items[k]||{n:k}).n)+': '+m[4][k]).join('\n');
+  f=`<div class="card pad"><b>${fm==='new'?'New meal':'Edit meal'}</b>${fld('mn','Name',m[3])}${fld('me','Emoji',m[2])}<label class="mu">Meal<select id="ms">${[['b','Breakfast'],['l','Lunch'],['d','Dinner'],['bd','Breakfast or dinner']].map(o=>`<option value="${o[0]}"${o[0]===m[1]?' selected':''}>${o[1]}</option>`).join('')}</select></label><div class="row">${fld('mp1','Protein me (g)',m[5],'number')}${fld('mp2','Protein wife (g)',m[6],'number')}</div><label class="mu">Ingredients for 2, one per line: Name: quantity (use a stock item's name; a new name creates a new stock item)<textarea id="mi" style="width:100%;height:110px">${esc(lines)}</textarea></label><label class="mu">Recipe<textarea id="mr" style="width:100%;height:70px">${esc(m[7])}</textarea></label><div class="row"><button class="p" id="msv">Save</button><button id="mcx">Cancel</button>${fm==='new'?'':'<button id="mdl" style="color:var(--bd)">Delete</button>'}</div></div>`}
+ const rows=ML().map(m=>`<div class="sp card pad" style="margin:6px 0"><span>${m[2]} ${esc(m[3])}<br><span class="mu">${cost(m)} MAD · ${avail(m)?'available':'<span class="lo">missing items</span>'}</span></span><button data-me="${m[0]}">Edit</button></div>`).join('');
+ return `<h2>Meals</h2><button class="p" data-me="new" style="width:100%">+ New meal</button>${f}${rows}`}
+function viewStock(){let f='';
+ if(fs){const it=fs==='new'?{n:'',u:'g',q:0,min:0,t:0,p:0}:S.items[fs];f=`<div class="card pad"><b>${fs==='new'?'New item':'Edit item'}</b>${fld('sn','Name',it.n)}${fld('su','Unit (g, cans, portions...)',it.u)}<div class="row">${fld('sq','In stock',it.q,'number')}${fld('sm','Restock at (checkpoint)',it.min,'number')}</div><div class="row">${fld('st','Target stock',it.t,'number')}${fld('sp','Price MAD per 100 g (or per unit)',it.p,'number')}</div><div class="row"><button class="p" id="ssv">Save</button><button id="scx">Cancel</button>${fs==='new'?'':'<button id="sdl" style="color:var(--bd)">Delete</button>'}</div></div>`}
+ const rows=Object.keys(S.items).map(k=>{const it=S.items[k];return `<div class="sp" style="margin:7px 0"><span>${esc(it.n)} <span class="mu">${esc(it.u)}</span>${it.q<=it.min?' <span class="lo">low</span>':''}</span><span style="display:flex;gap:4px;align-items:center"><button class="sm" data-adj="${k}|-1">−</button><input type="number" inputmode="decimal" data-st="${k}" value="${Math.round(it.q*10)/10}" style="width:62px;text-align:right"><button class="sm" data-adj="${k}|1">+</button><button class="sm" data-zero="${k}">0</button><button class="sm" data-se="${k}">✎</button></span></div>`}).join('');
+ return `<h2>Stock</h2><button class="p" data-se="new" style="width:100%">+ New item</button>${f}<div class="card pad">${rows}<p class="mu">− and + change by 100 g (or 1 unit), 0 marks it finished. An item is "low" at its checkpoint and shows on the shopping list. At 0, meals needing it are hidden. Deleting an item hides meals that use it.</p></div>`}
+function viewShop(){
+ const on=new Set(S.shop.filter(s=>!s.done&&s.key).map(s=>s.key));
+ const auto=Object.keys(S.items).filter(k=>S.items[k].q<=S.items[k].min&&!on.has(k)).map(k=>{const it=S.items[k];return `<div class="sp" style="margin:4px 0"><span>${esc(it.n)} <span class="mu">(have ${fmt(it,it.q)})</span></span><button data-sadd="${k}">+ Add</button></div>`}).join('');
+ const rows=S.shop.map(s=>`<div class="sp" style="margin:6px 0;opacity:${s.done?.5:1}"><input type="checkbox" style="width:auto" data-sd="${s.id}" ${s.done?'checked':''}><span style="flex:1">${esc(s.n)}</span><input type="number" inputmode="decimal" data-sq="${s.id}" value="${s.q}" style="width:62px" ${s.done?'disabled':''}><input type="number" inputmode="decimal" data-sp="${s.id}" value="${s.pr}" style="width:62px" ${s.done?'disabled':''}><button data-sx="${s.id}">✕</button></div>`).join('');
+ const sp=spent(),left=BUDGET-sp,dl=Math.max(1,DAYS-dayN()+1);
+ return `<h2>Shopping list</h2><div class="card pad"><p class="mu">Columns: quantity · total price (MAD). Tick when bought: stock and spending update.</p>${rows||'<p class="mu">Nothing on your list.</p>'}${S.shop.some(s=>s.done)?'<button id="scl">Clear ticked</button>':''}
+ <div class="row" style="margin-top:8px"><input id="cn" placeholder="Add item"><input id="cq" type="number" inputmode="decimal" placeholder="Qty" style="max-width:80px"><button id="sc" style="max-width:60px">+</button></div></div>
+ ${auto?`<h2>Running low</h2><div class="card pad">${auto}</div>`:''}
+ <h2>Budget (20 days)</h2><div class="card pad"><div class="sp"><b>${Math.round(sp)} / ${BUDGET} MAD</b><span class="mu">day ${Math.min(dayN(),DAYS)} of ${DAYS}</span></div><div class="bar"><i style="width:${Math.min(100,sp/BUDGET*100)}%"></i></div>
+ <p>${Math.round(left)} MAD left, about ${Math.round(left/dl)} MAD/day.</p><ul>${S.spend.slice(-5).reverse().map(s=>`<li>${esc(s.date)} · ${esc(s.name)} · ${s.cost} MAD</li>`).join('')}</ul><button id="rc">Start a new 20-day cycle</button></div>`}
+
+const DN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const pick=pool=>{let r=Math.random()*pool.reduce((a,m)=>a+(m[8]||1),0);for(const m of pool){r-=m[8]||1;if(r<=0)return m}return pool[0]};
+function mkPlan(n,old,redo){const q={};for(const k in S.items)q[k]=S.items[k].q;const used={};let lunches=0;const days=[];
+ const ok=m=>{const ing=expand(m[4]);for(const k in ing){if(k==='left'){if(!lunches&&!S.hist.some(h=>h.slot==='l'&&h.t>Date.now()-2*864e5))return false}else if(!S.items[k]||q[k]<ing[k])return false}return true};
+ for(let d=0;d<n;d++){const day={x:{}};for(const s of ['b','l','d']){const key=d+s,o=old&&old[d];
+  if(o&&o.x[s]){day[s]=o[s];day.x[s]=true;used[o[s]]=1;if(s==='l')lunches++;continue}
+  let m=o&&key!==redo&&o[s]?byId(o[s]):null;if(m&&!ok(m))m=null;
+  if(!m){let pool=ML().filter(x=>x[1].includes(s)&&ok(x)&&!(o&&x[0]===o[s]&&key===redo));const fr=pool.filter(x=>!used[x[0]]);if(fr.length)pool=fr;if(pool.length)m=pick(pool)}
+  if(m){const ing=expand(m[4]);for(const k in ing)if(k!=='left')q[k]-=ing[k];used[m[0]]=1;if(s==='l')lunches++;day[s]=m[0]}else day[s]=null}
+  days.push(day)}return days}
+function dayLabel(i){const d=new Date(S.plan.d0+'T00:00');d.setDate(d.getDate()+i);return DN[d.getDay()]+' '+d.getDate()}
+function planEnd(){const q={};for(const k in S.items)q[k]=S.items[k].q;S.plan.days.forEach(day=>['b','l','d'].forEach(s=>{const m=day[s]&&!day.x[s]&&byId(day[s]);if(m){const i=expand(m[4]);for(const k in i)if(k in q)q[k]-=i[k]}}));return q}
+function needs(){const q=planEnd();return Object.keys(S.items).filter(k=>q[k]<=S.items[k].min).map(k=>{const it=S.items[k];return{k,it,q:Math.max(1,Math.round((it.t-q[k])*10)/10)}})}
+function summary(){let t='🍽️ Meal plan\n';S.plan.days.forEach((day,i)=>{t+=dayLabel(i)+': '+['b','l','d'].map(s=>{const m=day[s]&&byId(day[s]);return m?m[2]+' '+m[3]:'-'}).join(' / ')+'\n'});
+ const nd=needs();if(nd.length)t+='\n🛒 To buy: '+nd.map(x=>x.it.n+' '+fmt(x.it,x.q)).join(', ')+'\n';return t+'\n💰 Budget left: '+Math.round(BUDGET-spent())+' MAD'}
+function viewWeek(){
+ if(!S.plan)return `<h2>Week plan</h2><div class="card pad"><p class="mu">Plan several days at once, using only meals your stock can cover.</p><div class="row">${[3,5,7].map(n=>`<button class="p" data-plan="${n}">${n} days</button>`).join('')}</div></div>`;
+ const days=S.plan.days.map((day,i)=>{const ms=['b','l','d'].map(s=>({s,m:day[s]&&byId(day[s])}));const p1=ms.reduce((a,x)=>a+(x.m?x.m[5]:0),0),p2=ms.reduce((a,x)=>a+(x.m?x.m[6]:0),0);
+  return `<div class="card pad"><div class="sp"><b>${dayLabel(i)}</b><span class="mu">🧔 ${p1} g · 👩 ${p2} g</span></div>${ms.map(({s,m})=>m?`<div class="sp" style="margin:6px 0;opacity:${day.x[s]?.5:1}"><span>${m[2]} ${esc(m[3])} <span class="mu">${cost(m)} MAD</span></span>${day.x[s]?'<span class="mu">eaten ✓</span>':`<span><button class="sm" data-prr="${i}${s}">🎲</button> <button class="sm ok" data-pe="${i}${s}">✅</button></span>`}</div>`:'<div class="lo">No meal fits: restock</div>').join('')}</div>`}).join('');
+ const nd=needs(),tc=S.plan.days.reduce((a,day)=>a+['b','l','d'].reduce((b,s)=>{const m=day[s]&&!day.x[s]&&byId(day[s]);return b+(m?cost(m):0)},0),0);
+ return `<h2>Week plan</h2>${msg?`<p class="lo">${esc(msg)}</p>`:''}<div class="row"><button data-plan="${S.plan.days.length}">🎲 New plan</button><button class="p" id="psh">📲 Share summary</button></div>${days}
+ <div class="card pad"><b>After this plan</b><p class="mu">Meals left to eat cost about ${tc} MAD.</p>${nd.length?`<ul>${nd.map(x=>`<li>${esc(x.it.n)}: buy ~${fmt(x.it,x.q)}</li>`).join('')}</ul><button id="padd" style="width:100%">+ Add all to shopping list</button>`:'<p class="mu">Stock covers the whole plan.</p>'}</div>`}
+function viewLog(){
+ const days={};S.hist.forEach((h,i)=>(days[h.date]=days[h.date]||[]).push([h,i]));
+ const html=Object.keys(days).sort().reverse().map(d=>`<h2>${d}</h2><div class="card pad"><div class="mu">Protein: me ${tot(d,'p1')} g · wife ${tot(d,'p2')} g</div>${days[d].map(([h,i])=>`<div class="sp"><span>${h.emoji} ${esc(h.name)} <span class="mu">${h.cost||0} MAD</span></span><button data-undo="${i}">Undo</button></div>`).join('')}</div>`).join('');
+ return `<h2>Meal history</h2>${html||'<p class="mu">No meals confirmed yet.</p>'}<h2>Backup</h2><div class="card pad"><button id="exj" style="width:100%">⬇️ Download all data (JSON)</button></div>`}
+function go(){const v={play:viewPlay,week:viewWeek,meals:viewMeals,stock:viewStock,shop:viewShop,log:viewLog}[tab]();$('app').innerHTML=`<div class="mu" id="hd"></div>${v}`;head();
+ $('tabs').innerHTML=[['play','🎲','Roulette'],['week','🗓️','Week'],['meals','🍽️','Meals'],['stock','📦','Stock'],['shop','🛒','Shop'],['log','📖','History']].map(t=>`<button data-tab="${t[0]}" class="${tab===t[0]?'on':''}">${t[1]}<br>${t[2]}</button>`).join('')}
+
+const SB_URL='https://ixwtyomnyidlhsckzlcf.supabase.co',SB_KEY='sb_publishable_AWTDEYfmwAiFirzLs8eRUg_zT2VL_5s';
+const today=()=>new Date().toLocaleDateString('en-CA');
+let BUDGET=1400,DAYS=20,sb,email='',tab='play',msg='',fm=null,fs=null,busy=false,rt;
+let S={items:{},meals:[],hist:[],shop:[],spend:[],plan:null,cycle:today(),cfg:{pme:95,pwife:90},cur:{}};
+try{S.cur=JSON.parse(localStorage.getItem('mr2cur'))||{}}catch(e){}
+const saveCur=()=>{try{localStorage.setItem('mr2cur',JSON.stringify(S.cur))}catch(e){}};
+const ML=()=>S.meals;
+const rid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const db=async p=>{const r=await p;if(r.error)throw r.error;return r.data};
+const addDays=(d0,i)=>{const d=new Date(d0+'T00:00');d.setDate(d.getDate()+i);return d.toLocaleDateString('en-CA')};
+async function load(){
+ const[st,me,hi,sh,sp,pl,se]=await Promise.all([db(sb.from('stock').select('*').eq('deleted',false).order('name')),db(sb.from('meals').select('*').eq('deleted',false).order('id')),
+  db(sb.from('history').select('*').order('eaten_at',{ascending:false}).limit(400)),db(sb.from('shopping').select('*').order('created_at')),db(sb.from('spending').select('*').order('day')),
+  db(sb.from('plan_slots').select('*').order('plan_date')),db(sb.from('settings').select('*'))]);
+ const items={};st.forEach(r=>items[r.id]={n:r.name,u:r.unit||'',q:Math.round(+r.qty*10)/10,min:+r.min_qty,t:+r.target_qty,p:+r.price});S.items=items;
+ S.meals=me.map(r=>[r.id,r.slots,r.emoji,r.name,r.ingredients||{},+r.protein_me,+r.protein_wife,r.recipe||'',r.weight==null?undefined:+r.weight]);
+ S.hist=hi.map(r=>({rid:r.id,id:r.meal_id,slot:r.slot,t:Date.parse(r.eaten_at),date:r.day,name:r.name,emoji:r.emoji,p1:+r.p_me,p2:+r.p_wife,cost:+r.cost,used:r.used||{}}));
+ S.shop=sh.map(r=>({id:r.id,key:r.item_id,n:r.name,q:+r.qty,pr:+r.price,done:r.done}));
+ S.spend=sp.map(r=>({date:r.day,name:r.name,cost:+r.cost,sid:r.shopping_id}));
+ if(pl.length){const d0=pl[0].plan_date,n=Math.round((new Date(pl[pl.length-1].plan_date)-new Date(d0))/864e5)+1,days=Array.from({length:n},()=>({x:{}}));
+  pl.forEach(r=>{const i=Math.round((new Date(r.plan_date)-new Date(d0))/864e5);days[i][r.slot]=r.meal_id;if(r.eaten)days[i].x[r.slot]=true});S.plan={d0,days}}else S.plan=null;
+ const c={};se.forEach(r=>c[r.key]=r.value);if(c.budget){BUDGET=+c.budget.amount;DAYS=+c.budget.days}if(c.protein_targets)S.cfg={pme:+c.protein_targets.me,pwife:+c.protein_targets.wife};if(c.cycle_start)S.cycle=c.cycle_start}
+async function move(rows){if(rows.length)await db(sb.from('stock_moves').insert(rows))}
+async function doEat(m,slot){const ing=expand(m[4]),id=rid(),used={},mv=[];for(const k in ing)if(S.items[k]){used[k]=ing[k];mv.push({item_id:k,delta:-ing[k],reason:'meal',ref:id})}
+ await db(sb.from('history').insert({id,eaten_at:new Date().toISOString(),day:today(),slot,meal_id:m[0],name:m[3],emoji:m[2],p_me:m[5],p_wife:m[6],cost:cost(m),used}));await move(mv)}
+async function undo(i){const h=S.hist[i];await db(sb.from('history').delete().eq('id',h.rid));await move(Object.keys(h.used).filter(k=>S.items[k]).map(k=>({item_id:k,delta:h.used[k],reason:'undo',ref:h.rid})))}
+const slotRow=(i,s)=>({plan_date:addDays(S.plan.d0,i),slot:s,meal_id:S.plan.days[i][s]||null,eaten:!!S.plan.days[i].x[s]});
+async function savePlan(){await db(sb.from('plan_slots').delete().neq('plan_date','1900-01-01'));const r=[];S.plan.days.forEach((_,i)=>['b','l','d'].forEach(s=>r.push(slotRow(i,s))));await db(sb.from('plan_slots').insert(r))}
+async function parseIngDb(txt){const ing={};for(const l of txt.split('\n')){const r=l.match(/^(.*?)[\s:]+(\d+(?:\.\d+)?)\s*$/);if(!r)continue;const nm=r[1].trim().toLowerCase();if(!nm)continue;
+ let k=nm==='kefta'?'k':nm==='leftovers'?'left':Object.keys(S.items).find(x=>S.items[x].n.toLowerCase()===nm);
+ if(!k){k='c'+rid();await db(sb.from('items').insert({id:k,name:r[1].trim(),unit:'',min_qty:1,target_qty:2,price:0}));S.items[k]={n:r[1].trim(),u:'',q:0,min:1,t:2,p:0}}ing[k]=+r[2]}return ing}
+async function act(fn){busy=true;try{await fn();await load();msg=msg.startsWith('⚠️')?'':msg}catch(e){msg='⚠️ '+(e.message||e)}busy=false;go()}
+function go(){const v={play:viewPlay,week:viewWeek,meals:viewMeals,stock:viewStock,shop:viewShop,log:viewLog}[tab]();$('app').innerHTML=`<div class="mu" id="hd"></div>${v}`;head();
+ $('tabs').innerHTML=[['play','🎲','Roulette'],['week','🗓️','Week'],['meals','🍽️','Meals'],['stock','📦','Stock'],['shop','🛒','Shop'],['log','📖','History']].map(t=>`<button data-tab="${t[0]}" class="${tab===t[0]?'on':''}">${t[1]}<br>${t[2]}</button>`).join('')}
+function login(m){$('tabs').innerHTML='';$('app').innerHTML=`<div class="card pad"><b>Log in</b><p class="mu">Use the email and password created in Supabase.</p>${m?`<p class="lo">${esc(m)}</p>`:''}${fld('em','Email','')}<label class="mu">Password<input id="pw" type="password"></label><button class="p" id="li" style="width:100%;margin-top:10px">Log in</button></div>`}
+document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const D=t.dataset,id=t.id;
+ if(id==='li'){sb.auth.signInWithPassword({email:$('em').value.trim(),password:$('pw').value}).then(r=>{if(r.error)return login(r.error.message);start(r.data.session)});return}
+ if(id==='lo'){sb.auth.signOut().then(()=>location.reload());return}
+ if(D.tab){tab=D.tab;msg='';return go()}
+ if(D.draw){msg=draw(D.draw)?'':'Nothing available for that slot with current stock.';saveCur();return go()}
+ if(D.conf){const m=byId(S.cur[D.conf]);if(!m||!avail(m)){msg='That meal is no longer possible, reroll.';return go()}const sl=D.conf;return act(async()=>{await doEat(m,sl);S.cur[sl]=null;saveCur()})}
+ if(D.undo)return act(()=>undo(+D.undo));
+ if(D.me){fm=D.me;return go()}if(D.se){fs=D.se;return go()}
+ if(id==='mcx'){fm=null;return go()}if(id==='scx'){fs=null;return go()}
+ if(id==='msv'){const name=$('mn').value.trim();if(!name)return;const f={e:$('me').value||'🍽️',s:$('ms').value,a:+$('mp1').value||0,b:+$('mp2').value||0,r:$('mr').value,t:$('mi').value},old=fm==='new'?null:byId(fm),mid=fm==='new'?'m'+rid():fm;
+  return act(async()=>{const ing=await parseIngDb(f.t);await db(sb.from('meals').upsert({id:mid,slots:f.s,emoji:f.e,name,ingredients:ing,protein_me:f.a,protein_wife:f.b,recipe:f.r,weight:old&&old[8]!=null?old[8]:null,deleted:false}));fm=null})}
+ if(id==='mdl'){const mid=fm;return act(async()=>{await db(sb.from('meals').update({deleted:true}).eq('id',mid));for(const s in S.cur)if(S.cur[s]===mid)S.cur[s]=null;saveCur();fm=null})}
+ if(id==='ssv'){const n=$('sn').value.trim();if(!n)return;const v={name:n,unit:$('su').value.trim(),min_qty:+$('sm').value||0,target_qty:+$('st').value||0,price:+$('sp').value||0},q=+$('sq').value||0,k=fs==='new'?'c'+rid():fs;
+  return act(async()=>{if(fs==='new'){await db(sb.from('items').insert({id:k,...v}));await move(q?[{item_id:k,delta:q,reason:'opening'}]:[])}else{await db(sb.from('items').update(v).eq('id',k));const d=q-S.items[k].q;await move(d?[{item_id:k,delta:d,reason:'adjust'}]:[])}fs=null})}
+ if(id==='sdl'){const k=fs;return act(async()=>{await db(sb.from('items').update({deleted:true}).eq('id',k));fs=null})}
+ if(D.adj){const[k,d]=D.adj.split('|'),it=S.items[k],dl=Math.max(-it.q,(+d)*(it.u==='g'?100:1));return act(()=>move([{item_id:k,delta:dl,reason:'adjust'}]))}
+ if(D.zero){const k=D.zero;return act(()=>move([{item_id:k,delta:-S.items[k].q,reason:'adjust'}]))}
+ if(D.sadd){const it=S.items[D.sadd],q=Math.max(1,Math.round((it.t-it.q)*10)/10),k=D.sadd;return act(()=>db(sb.from('shopping').insert({id:rid(),item_id:k,name:it.n,qty:q,price:Math.round(q*ppu(it))})))}
+ if(D.sx)return act(()=>db(sb.from('shopping').delete().eq('id',D.sx)));
+ if(id==='scl')return act(()=>db(sb.from('shopping').delete().eq('done',true)));
+ if(id==='sc'){const n=$('cn').value.trim();if(!n)return;const k=Object.keys(S.items).find(x=>S.items[x].n.toLowerCase()===n.toLowerCase()),q=+$('cq').value||1;return act(()=>db(sb.from('shopping').insert({id:rid(),item_id:k||null,name:n,qty:q,price:0})))}
+ if(id==='all'){msg='';let bad=0;['b','l','d'].forEach(s=>{S.cur[s]=null;if(!draw(s))bad++});if(bad)msg='Some slots have no available meal: restock in Shop.';saveCur();return go()}
+ if(id==='rc'){if(confirm('Start a new cycle today? Old spending stays in history.'))return act(()=>db(sb.from('settings').upsert({key:'cycle_start',value:today()})));return}
+ if(D.plan){S.plan={d0:today(),days:mkPlan(+D.plan)};return act(savePlan)}
+ if(D.prr){const i=parseInt(D.prr),sl=D.prr.slice(-1);S.plan.days=mkPlan(S.plan.days.length,S.plan.days,D.prr);return act(()=>db(sb.from('plan_slots').upsert(slotRow(i,sl))))}
+ if(D.pe){const i=parseInt(D.pe),sl=D.pe.slice(-1),day=S.plan.days[i],m=byId(day[sl]);msg='';if(!m||!avail(m)){msg='Not available any more: tap 🎲.';return go()}day.x[sl]=true;return act(async()=>{await doEat(m,sl);await db(sb.from('plan_slots').upsert(slotRow(i,sl)))})}
+ if(id==='padd'){const on=new Set(S.shop.filter(x=>!x.done&&x.key).map(x=>x.key)),r=needs().filter(x=>!on.has(x.k)).map(x=>({id:rid(),item_id:x.k,name:x.it.n,qty:x.q,price:Math.round(x.q*ppu(x.it))}));msg='Added to your shopping list.';return act(async()=>{if(r.length)await db(sb.from('shopping').insert(r))})}
+ if(id==='psh'){const tx=summary();let p=Promise.reject();try{if(navigator.share)p=navigator.share({text:tx})}catch(err){}p.catch(()=>navigator.clipboard.writeText(tx).then(()=>{msg='✅ Summary copied. Paste it in WhatsApp.';go()}));return}
+ if(id==='exj'){act(async()=>{const o={exported:new Date().toISOString()};for(const t of ['settings','items','stock_moves','meals','history','shopping','spending','plan_slots'])o[t]=await db(sb.from(t).select('*'));
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(o,null,1)],{type:'application/json'}));a.download='meal-roulette-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();msg='✅ Backup downloaded.'})}});
+document.addEventListener('change',e=>{const D=e.target.dataset,v=parseFloat(e.target.value);
+ if(D.st){if(v>=0){const k=D.st,d=v-S.items[k].q;if(d)act(()=>move([{item_id:k,delta:d,reason:'adjust'}]))}return}
+ const s=S.shop.find(x=>String(x.id)===(D.sd||D.sq||D.sp));if(!s)return;
+ if(D.sq&&v>=0)act(()=>db(sb.from('shopping').update({qty:v}).eq('id',s.id)));
+ if(D.sp&&v>=0)act(()=>db(sb.from('shopping').update({price:v}).eq('id',s.id)));
+ if(D.sd){const on=e.target.checked;act(async()=>{await db(sb.from('shopping').update({done:on}).eq('id',s.id));
+  if(on){if(s.key&&S.items[s.key])await move([{item_id:s.key,delta:s.q,reason:'purchase',ref:s.id}]);await db(sb.from('spending').insert({id:'sp'+s.id,day:today(),name:s.n,cost:s.pr,shopping_id:s.id}))}
+  else{if(s.key&&S.items[s.key])await move([{item_id:s.key,delta:-s.q,reason:'purchase undone',ref:s.id}]);await db(sb.from('spending').delete().eq('shopping_id',s.id))}})}});
+async function refresh(){if(busy||!sb)return;const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))return;try{await load();go()}catch(e){}}
+async function start(sess){email=sess.user.email;try{await load()}catch(e){msg='⚠️ '+(e.message||e)}go();
+ sb.channel('mr').on('postgres_changes',{event:'*',schema:'public'},()=>{clearTimeout(rt);rt=setTimeout(refresh,600)}).subscribe();
+ setInterval(()=>{if(!document.hidden)refresh()},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})}
+(async()=>{try{sb=supabase.createClient(SB_URL,SB_KEY);const{data}=await sb.auth.getSession();if(data.session)start(data.session);else login()}catch(e){$('app').textContent='Could not load: '+e.message}})();
+</script></body></html>
